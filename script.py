@@ -15,6 +15,14 @@ sys.stdout.reconfigure(encoding="utf-8")
 warnings.filterwarnings("ignore")
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
+# ✅ tqdm 진행바 전역 비활성화
+import tqdm as _tqdm_module
+_original_tqdm_init = _tqdm_module.tqdm.__init__
+def _silent_tqdm_init(self, iterable=None, *args, **kwargs):
+    kwargs["disable"] = True
+    _original_tqdm_init(self, iterable, *args, **kwargs)
+_tqdm_module.tqdm.__init__ = _silent_tqdm_init
+
 from dotenv import load_dotenv
 
 # ─────────────────────────────────────────────
@@ -77,6 +85,7 @@ embeddings = HuggingFaceEmbeddings(
     model_name="BAAI/bge-m3",
     model_kwargs={"device": "cpu"},
     encode_kwargs={"normalize_embeddings": True},
+    show_progress=False,
 )
 
 db = Chroma(
@@ -109,10 +118,8 @@ DEFAULT_PROMPT = (
 try:
     with open(PROMPT_GUIDE_PATH, "r", encoding="utf-8") as f:
         prompt_guide = f.read().strip() or DEFAULT_PROMPT
-    print(f"✅ 프롬프트 가이드 로드 완료 ({len(prompt_guide)}자)")
 except FileNotFoundError:
     prompt_guide = DEFAULT_PROMPT
-    print("⚠️  prompt_guide.md 없음 → 기본 프롬프트 사용")
 
 SYSTEM_PROMPT = prompt_guide + """
 
@@ -162,7 +169,7 @@ rag_chain = (
 # ─────────────────────────────────────────────
 # @tool 데코레이터로 툴 정의
 # ─────────────────────────────────────────────
-from tool_registry import get_stock_price, get_market_index, get_stock_news, get_financial
+from tool_registry import get_stock_price, get_market_index, get_stock_news, get_financial, get_stock_investor_trade
 
 @tool
 def RAG_Search(question: str) -> str:
@@ -193,7 +200,12 @@ def Financial_Statement(name: str) -> str:
     """DART API로 연간 재무제표를 조회합니다. 매출액, 영업이익, 당기순이익, 자본총계 등을 제공합니다."""
     return get_financial(name)
 
-all_tools = [RAG_Search, Stock_Price, Market_Index, Stock_News, Financial_Statement]
+@tool
+def Stock_Investor_Trade(query: str) -> str:
+    """기관/외국인 수급(매매동향)을 조회합니다. 주가 하락/상승 원인 분석 시 Stock_News와 함께 반드시 호출하세요."""
+    return get_stock_investor_trade(query)
+
+all_tools = [RAG_Search, Stock_Price, Market_Index, Stock_News, Financial_Statement, Stock_Investor_Trade]
 
 # ─────────────────────────────────────────────
 # bind_tools 기반 Agent
